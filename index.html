@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LangGraph 可视化</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 12px 24px;
+      border-bottom: 1px solid #1e2433;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #0f1117;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 18px; font-weight: 600; color: #a78bfa; }
+    header .subtitle { font-size: 13px; color: #64748b; }
+
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── 左侧图结构 ── */
+    .panel-graph {
+      width: 300px; min-width: 260px;
+      border-right: 1px solid #1e2433;
+      display: flex; flex-direction: column;
+      background: #0d1018;
+    }
+    .panel-title {
+      padding: 10px 16px;
+      font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      color: #64748b; border-bottom: 1px solid #1e2433;
+      flex-shrink: 0;
+    }
+    #graph-svg { flex: 1; padding: 12px; min-height: 0; }
+
+    /* ── 右侧 ── */
+    .panel-right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Tab 切换 */
+    .tab-bar {
+      display: flex; border-bottom: 1px solid #1e2433;
+      flex-shrink: 0; background: #0f1117;
+    }
+    .tab-btn {
+      padding: 10px 18px; font-size: 13px; font-weight: 500;
+      color: #64748b; cursor: pointer; border: none;
+      background: transparent; border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: #94a3b8; }
+    .tab-btn.active { color: #a78bfa; border-bottom-color: #a78bfa; }
+    .tab-btn .tab-count {
+      display: inline-block; background: #2d1b4e; color: #a78bfa;
+      font-size: 10px; padding: 1px 5px; border-radius: 8px; margin-left: 5px;
+    }
+
+    /* Tab 内容区 */
+    .tab-panel { display: none; flex: 1; overflow: hidden; flex-direction: column; }
+    .tab-panel.active { display: flex; }
+
+    /* ── 对话面板 ── */
+    .messages-area {
+      flex: 1; overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .messages-area::-webkit-scrollbar { width: 5px; }
+    .messages-area::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 3px; }
+
+    .msg-bubble { display: flex; gap: 10px; align-items: flex-start; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+    .msg-badge {
+      flex-shrink: 0; width: 34px; height: 34px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px;
+    }
+    .badge-human { background: #1e3a5f; color: #60a5fa; }
+    .badge-llm   { background: #2d1b4e; color: #a78bfa; }
+    .badge-tools { background: #1a3028; color: #34d399; }
+
+    .msg-body { flex: 1; min-width: 0; }
+    .msg-header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .msg-node-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+    .label-human { color: #60a5fa; }
+    .label-llm   { color: #a78bfa; }
+    .label-tools { color: #34d399; }
+    .msg-timestamp { font-size: 11px; color: #475569; }
+
+    /* 「查看原始」按钮 */
+    .btn-raw {
+      margin-left: auto; font-size: 10px; color: #475569;
+      background: transparent; border: 1px solid #2d3748;
+      border-radius: 4px; padding: 1px 6px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-raw:hover { color: #94a3b8; border-color: #475569; }
+
+    .msg-content {
+      background: #161b27; border: 1px solid #1e2433;
+      border-radius: 10px; padding: 9px 13px;
+      font-size: 14px; line-height: 1.6;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .msg-content.tool-call { border-color: #2d4a3e; background: #0f1f19; }
+    .msg-content.tool-result {
+      border-color: #1a3028; background: #0a1a12;
+      font-family: "SF Mono", "Fira Code", monospace; font-size: 12px;
+      max-height: 180px; overflow-y: auto;
+    }
+    .tool-call-tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #2d4a3e; color: #34d399;
+      padding: 2px 8px; border-radius: 4px;
+      font-size: 11px; font-weight: 600; margin-bottom: 5px;
+    }
+    .tool-args {
+      color: #94a3b8; font-family: "SF Mono","Fira Code",monospace; font-size: 11px;
+      background: #0a1a12; padding: 7px; border-radius: 5px;
+      margin-top: 5px; white-space: pre-wrap;
+    }
+
+    /* 内联原始 JSON 展开区 */
+    .raw-collapse {
+      margin-top: 6px; background: #0b0f1a;
+      border: 1px solid #1e2d4a; border-radius: 8px;
+      overflow: hidden;
+      display: none;
+    }
+    .raw-collapse.open { display: block; }
+    .raw-collapse pre {
+      padding: 10px 12px; font-size: 11px; line-height: 1.5;
+      font-family: "SF Mono","Fira Code",monospace;
+      color: #94a3b8; overflow-x: auto; white-space: pre;
+      max-height: 300px; overflow-y: auto;
+    }
+
+    /* ── 日志面板 ── */
+    .log-area {
+      flex: 1; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .log-area::-webkit-scrollbar { width: 5px; }
+    .log-area::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 3px; }
+
+    .log-entry { border-radius: 8px; overflow: hidden; }
+    .log-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; cursor: pointer;
+      user-select: none;
+    }
+    .log-header:hover { filter: brightness(1.1); }
+
+    .log-seq {
+      width: 22px; height: 22px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; flex-shrink: 0;
+    }
+    .log-tag {
+      font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .log-summary { font-size: 12px; color: #94a3b8; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .log-time { font-size: 10px; color: #475569; flex-shrink: 0; }
+    .log-chevron { font-size: 10px; color: #475569; transition: transform 0.2s; }
+    .log-chevron.open { transform: rotate(90deg); }
+
+    .log-body { display: none; border-top: 1px solid rgba(255,255,255,0.05); }
+    .log-body.open { display: block; }
+
+    /* 分区标签 */
+    .log-section {
+      padding: 6px 12px 3px;
+      font-size: 10px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.08em; color: #475569;
+    }
+    .log-json {
+      padding: 0 12px 10px;
+    }
+    .log-json pre {
+      background: #0b0f1a; border: 1px solid #1e2d4a;
+      border-radius: 6px; padding: 8px 10px;
+      font-size: 11px; font-family: "SF Mono","Fira Code",monospace;
+      color: #94a3b8; overflow-x: auto; white-space: pre;
+      max-height: 280px; overflow-y: auto; line-height: 1.5;
+    }
+
+    /* 颜色主题 */
+    .theme-human .log-header { background: #0d1e35; }
+    .theme-human .log-seq    { background: #1e3a5f; color: #60a5fa; }
+    .theme-human .log-tag    { color: #60a5fa; }
+    .theme-human .log-body   { background: #0a1828; }
+
+    .theme-llm .log-header { background: #160d2a; }
+    .theme-llm .log-seq    { background: #2d1b4e; color: #a78bfa; }
+    .theme-llm .log-tag    { color: #a78bfa; }
+    .theme-llm .log-body   { background: #110920; }
+
+    .theme-tools .log-header { background: #081a10; }
+    .theme-tools .log-seq    { background: #1a3028; color: #34d399; }
+    .theme-tools .log-tag    { color: #34d399; }
+    .theme-tools .log-body   { background: #060f0a; }
+
+    /* ── 输入区 ── */
+    .input-area {
+      padding: 12px 16px; border-top: 1px solid #1e2433;
+      display: flex; gap: 8px; flex-shrink: 0;
+    }
+    .input-area textarea {
+      flex: 1; background: #161b27; border: 1px solid #2d3748;
+      border-radius: 10px; padding: 9px 13px; color: #e2e8f0;
+      font-size: 14px; resize: none; outline: none; font-family: inherit;
+      line-height: 1.5; transition: border-color 0.2s;
+    }
+    .input-area textarea:focus { border-color: #a78bfa; }
+    .input-area textarea::placeholder { color: #475569; }
+    .btn-send {
+      background: #7c3aed; color: white; border: none;
+      border-radius: 10px; padding: 0 18px; font-size: 14px;
+      font-weight: 600; cursor: pointer; transition: background 0.2s;
+    }
+    .btn-send:hover { background: #6d28d9; }
+    .btn-send:disabled { background: #374151; color: #6b7280; cursor: not-allowed; }
+    .btn-clear {
+      background: transparent; color: #64748b;
+      border: 1px solid #2d3748; border-radius: 10px;
+      padding: 0 12px; font-size: 13px; cursor: pointer; transition: all 0.2s;
+    }
+    .btn-clear:hover { color: #94a3b8; border-color: #475569; }
+
+    /* 状态栏 */
+    .status-bar {
+      padding: 5px 16px; font-size: 11px; color: #475569;
+      border-top: 1px solid #1e2433;
+      display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #475569; }
+    .status-dot.running { background: #a78bfa; animation: pulse 1s infinite; }
+    .status-dot.done { background: #34d399; }
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.3} }
+
+    /* 空状态 */
+    .empty-state {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 10px; color: #475569;
+    }
+    .empty-state .icon { font-size: 36px; }
+    .empty-state p { font-size: 13px; }
+
+    /* SVG 图 */
+    .node-box { cursor: default; }
+    .node-box rect { transition: filter 0.3s; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div><h1>🔮 LangGraph 可视化</h1></div>
+  <div class="subtitle">ReAct Agent · DeepSeek</div>
+  <div style="margin-left:auto;display:flex;align-items:center;gap:10px;">
+    <div style="font-size:12px;color:#64748b;">会话 ID</div>
+    <div id="thread-id-display"
+      style="font-size:12px;color:#a78bfa;background:#1e1535;padding:4px 10px;border-radius:6px;border:1px solid #4c1d95;cursor:pointer;font-family:monospace;"
+      onclick="newThread()" title="点击新建会话"></div>
+    <button onclick="newThread()"
+      style="background:transparent;border:1px solid #2d3748;color:#64748b;padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;">
+      + 新会话
+    </button>
+  </div>
+</header>
+
+<div class="main">
+  <!-- 左侧图结构 -->
+  <div class="panel-graph">
+    <div class="panel-title">图结构</div>
+    <!--
+      图布局 (Y 轴):
+        START          : y=20
+        llm            : y=100
+        (条件分叉)
+        tools 子图      : y=210  高度=120 (内含 validate y=230 + execute y=285)
+        save_memory    : y=370
+        END            : y=480
+    -->
+    <svg id="graph-svg" viewBox="0 0 300 570" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#4b5563"/>
+        </marker>
+        <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#065f46"/>
+        </marker>
+      </defs>
+
+      <!-- START -->
+      <g class="node-box" id="node-START">
+        <rect x="100" y="20" width="100" height="36" rx="18" fill="#1e2433" stroke="#374151" stroke-width="1.5"/>
+        <text x="150" y="43" text-anchor="middle" fill="#94a3b8" font-size="13" font-weight="600">START</text>
+      </g>
+
+      <!-- START → llm -->
+      <line x1="150" y1="56" x2="150" y2="97" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+      <!-- llm 节点 -->
+      <g class="node-box" id="node-llm">
+        <rect x="75" y="100" width="150" height="50" rx="10" fill="#1e1535" stroke="#6d28d9" stroke-width="1.5"/>
+        <text x="150" y="121" text-anchor="middle" fill="#c4b5fd" font-size="10" font-weight="500">节点</text>
+        <text x="150" y="140" text-anchor="middle" fill="#a78bfa" font-size="16" font-weight="700">llm</text>
+      </g>
+
+      <!-- llm → tools 子图（右侧弧线，条件边）-->
+      <path d="M 225 125 C 275 125, 275 268, 225 268" fill="none" stroke="#374151" stroke-width="1.5"
+            marker-end="url(#arrow)" stroke-dasharray="5,3"/>
+      <text x="272" y="200" text-anchor="middle" fill="#64748b" font-size="9" transform="rotate(-90,272,200)">有 tool_calls</text>
+
+      <!-- llm → save_memory（左侧弧线，条件边）-->
+      <path d="M 75 125 C 25 125, 25 388, 75 388" fill="none" stroke="#374151" stroke-width="1.5"
+            marker-end="url(#arrow)" stroke-dasharray="5,3"/>
+      <text x="28" y="258" text-anchor="middle" fill="#64748b" font-size="9" transform="rotate(90,28,258)">无 tool_calls</text>
+
+      <!-- ══════ tools 子图外框 ══════ -->
+      <g id="node-tools">
+        <!-- 子图容器背景 -->
+        <rect x="60" y="205" width="165" height="130" rx="12" fill="#071a12" stroke="#065f46" stroke-width="2"
+              stroke-dasharray="6,3"/>
+        <!-- 子图标签 -->
+        <text x="143" y="222" text-anchor="middle" fill="#6ee7b7" font-size="9" font-weight="500" letter-spacing="0.1em">
+          SUBGRAPH · tools
+        </text>
+
+        <!-- 子节点：validate -->
+        <g id="node-validate">
+          <rect x="80" y="228" width="125" height="36" rx="8" fill="#0c2417" stroke="#059669" stroke-width="1.2"/>
+          <text x="143" y="242" text-anchor="middle" fill="#a7f3d0" font-size="9">子节点</text>
+          <text x="143" y="257" text-anchor="middle" fill="#6ee7b7" font-size="13" font-weight="600">validate</text>
+        </g>
+
+        <!-- validate → execute 箭头 -->
+        <line x1="143" y1="264" x2="143" y2="279" stroke="#065f46" stroke-width="1.2" marker-end="url(#arrow-green)"/>
+
+        <!-- 子节点：execute -->
+        <g id="node-execute">
+          <rect x="80" y="281" width="125" height="36" rx="8" fill="#0c2417" stroke="#059669" stroke-width="1.2"/>
+          <text x="143" y="295" text-anchor="middle" fill="#a7f3d0" font-size="9">子节点</text>
+          <text x="143" y="310" text-anchor="middle" fill="#6ee7b7" font-size="13" font-weight="600">execute</text>
+        </g>
+      </g>
+
+      <!-- tools → llm（回环箭头）-->
+      <path d="M 225 268 C 250 268, 250 125, 225 125" fill="none" stroke="#374151" stroke-width="1.5"
+            marker-end="url(#arrow)"/>
+
+      <!-- save_memory 节点 -->
+      <g class="node-box" id="node-save_memory">
+        <rect x="75" y="370" width="150" height="50" rx="10" fill="#1a1510" stroke="#92400e" stroke-width="1.5"/>
+        <text x="150" y="390" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="500">节点</text>
+        <text x="150" y="408" text-anchor="middle" fill="#f59e0b" font-size="13" font-weight="700">save_memory</text>
+      </g>
+
+      <!-- save_memory → END -->
+      <line x1="150" y1="420" x2="150" y2="477" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+      <!-- END -->
+      <g class="node-box" id="node-END">
+        <rect x="100" y="480" width="100" height="36" rx="18" fill="#1e2433" stroke="#374151" stroke-width="1.5"/>
+        <text x="150" y="503" text-anchor="middle" fill="#94a3b8" font-size="13" font-weight="600">END</text>
+      </g>
+
+      <!-- 图例 -->
+      <g transform="translate(8,530)">
+        <line x1="0" y1="8" x2="16" y2="8" stroke="#6b7280" stroke-width="1.5"/>
+        <text x="20" y="12" fill="#64748b" font-size="9">固定边</text>
+        <line x1="55" y1="8" x2="71" y2="8" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4,2"/>
+        <text x="75" y="12" fill="#64748b" font-size="9">条件边</text>
+        <rect x="118" y="2" width="10" height="10" rx="2" fill="none" stroke="#065f46" stroke-width="1.2" stroke-dasharray="3,2"/>
+        <text x="131" y="12" fill="#64748b" font-size="9">子图</text>
+      </g>
+    </svg>
+    <div style="padding:10px 16px;border-top:1px solid #1e2433;flex-shrink:0;">
+      <div style="font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">当前节点</div>
+      <div id="current-node" style="font-size:13px;color:#94a3b8;">等待执行...</div>
+    </div>
+  </div>
+
+  <!-- 右侧 -->
+  <div class="panel-right">
+    <!-- Tab 切换栏 -->
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('chat')" id="tab-chat">
+        💬 对话
+      </button>
+      <button class="tab-btn" onclick="switchTab('logs')" id="tab-logs">
+        📋 执行日志 <span class="tab-count" id="log-count">0</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('memory')" id="tab-memory">
+        🧠 长期记忆
+      </button>
+      <button class="tab-btn" onclick="switchTab('multi')" id="tab-multi">
+        🤖 Multi-Agent
+      </button>
+      <button class="tab-btn" onclick="switchTab('swarm')" id="tab-swarm">
+        🐝 Swarm
+      </button>
+    </div>
+
+    <!-- 对话面板 -->
+    <div class="tab-panel active" id="panel-chat">
+      <div class="messages-area" id="messages-area">
+        <div class="empty-state" id="empty-state">
+          <div class="icon">⚡</div>
+          <p>在下方输入任务，观察 Agent 的执行过程</p>
+          <p style="font-size:12px;color:#374151;">试试：列出当前目录的文件 / 写一个 hello.py</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 日志面板 -->
+    <div class="tab-panel" id="panel-logs">
+      <div class="log-area" id="log-area">
+        <div class="empty-state">
+          <div class="icon">📋</div>
+          <p>执行后在此查看详细日志</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 长期记忆面板 -->
+    <div class="tab-panel" id="panel-memory" style="flex-direction:column;">
+      <div style="padding:12px 16px;border-bottom:1px solid #1e2433;display:flex;align-items:center;gap:10px;flex-shrink:0;">
+        <span style="font-size:12px;color:#64748b;">用户 ID：</span>
+        <input id="user-id-input" value="default"
+          style="background:#161b27;border:1px solid #2d3748;border-radius:6px;padding:4px 10px;color:#e2e8f0;font-size:13px;width:180px;outline:none;"
+          onchange="loadMemories()" />
+        <button onclick="loadMemories()"
+          style="background:#1e3a5f;color:#60a5fa;border:none;border-radius:6px;padding:4px 12px;font-size:12px;cursor:pointer;">
+          刷新
+        </button>
+        <span style="font-size:11px;color:#475569;margin-left:auto;">对话结束后自动提取并保存</span>
+      </div>
+      <div id="memory-area" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;">
+        <div class="empty-state"><div class="icon">🧠</div><p>暂无长期记忆</p></div>
+      </div>
+    </div>
+
+    <!-- Multi-Agent 面板 -->
+    <div class="tab-panel" id="panel-multi" style="flex-direction:column;overflow:hidden;">
+      <!-- 顶部：输入区 -->
+      <div style="padding:12px 16px;border-bottom:1px solid #1e2433;flex-shrink:0;">
+        <div style="font-size:11px;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.08em;">
+          🤖 Multi-Agent · Supervisor 模式
+          <span style="text-transform:none;font-size:10px;color:#475569;margin-left:8px;">
+            supervisor 自动决策 → coder / researcher / FINISH
+          </span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <textarea id="multi-input" rows="2"
+            style="flex:1;background:#161b27;border:1px solid #2d3748;border-radius:10px;padding:9px 13px;
+                   color:#e2e8f0;font-size:14px;resize:none;outline:none;font-family:inherit;line-height:1.5;"
+            placeholder="试试：帮我读取 agent.py 文件，然后写一个 summary.md 总结其中的功能"
+            onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMultiTask();}"></textarea>
+          <button id="btn-multi-send" onclick="sendMultiTask()"
+            style="background:#0e7490;color:white;border:none;border-radius:10px;padding:0 18px;
+                   font-size:14px;font-weight:600;cursor:pointer;">
+            执行
+          </button>
+        </div>
+        <!-- 示例任务 -->
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+          <span style="font-size:10px;color:#475569;">示例：</span>
+          <button onclick="setMultiTask('帮我读取 requirements.txt 的内容，然后写一个 Python 脚本检查这些依赖是否都已安装')"
+            style="background:#0c1a22;border:1px solid #164e63;color:#67e8f9;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">
+            依赖检查脚本
+          </button>
+          <button onclick="setMultiTask('查看当前目录有哪些 .py 文件，然后用 bash 统计每个文件的行数')"
+            style="background:#0c1a22;border:1px solid #164e63;color:#67e8f9;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">
+            统计代码行数
+          </button>
+          <button onclick="setMultiTask('搜索 LangGraph 的相关信息，然后写一个 intro.txt 简介文件')"
+            style="background:#0c1a22;border:1px solid #164e63;color:#67e8f9;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">
+            写 LangGraph 简介
+          </button>
+        </div>
+      </div>
+
+      <!-- 执行流展示区 -->
+      <div id="multi-flow" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;">
+        <div class="empty-state">
+          <div class="icon">🤖</div>
+          <p>输入任务后，观察 Supervisor 如何调度多个 Agent</p>
+          <p style="font-size:11px;color:#374151;">每步都会显示 Supervisor 的决策理由</p>
+        </div>
+      </div>
+
+      <!-- 底部状态栏 -->
+      <div id="multi-status" style="padding:5px 16px;font-size:11px;color:#475569;
+           border-top:1px solid #1e2433;flex-shrink:0;">就绪</div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
+         Swarm 面板
+         ─────────────────────────────────────────────────────
+         场景：代码评审流水线
+           writer  → 编写代码
+           reviewer→ 评审，发现问题打回 writer，否则交 tester
+           tester  → 运行代码，失败打回 writer，通过结束
+         关键：没有 Supervisor，靠 Command(goto=...) 自主移交
+    ═══════════════════════════════════════════════════════ -->
+    <div class="tab-panel" id="panel-swarm" style="flex-direction:column;overflow:hidden;">
+
+      <!-- 顶部输入区 -->
+      <div style="padding:12px 16px;border-bottom:1px solid #1e2433;flex-shrink:0;">
+        <div style="font-size:11px;color:#f59e0b;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.08em;">
+          🐝 Swarm · 无 Supervisor，Agent 之间直接移交控制权
+          <span style="text-transform:none;font-size:10px;color:#475569;margin-left:8px;">
+            Command(goto="agent") · writer → reviewer → tester → …
+          </span>
+        </div>
+
+        <!-- Swarm 拓扑图（静态 SVG）-->
+        <div style="background:#0d1018;border:1px solid #1e2433;border-radius:10px;padding:12px;margin-bottom:10px;">
+          <svg viewBox="0 0 520 80" style="width:100%;height:60px;">
+            <!-- writer -->
+            <rect x="10" y="20" width="100" height="40" rx="8" fill="#1a1510" stroke="#92400e" stroke-width="1.5"/>
+            <text x="60" y="36" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="600">Writer</text>
+            <text x="60" y="52" text-anchor="middle" fill="#f59e0b" font-size="9">📝 编写代码</text>
+            <!-- writer→reviewer -->
+            <path d="M110 40 L200 40" fill="none" stroke="#374151" stroke-width="1.5" marker-end="url(#arr-sw)"/>
+            <text x="155" y="34" text-anchor="middle" fill="#64748b" font-size="9">→ reviewer</text>
+            <!-- reviewer -->
+            <rect x="200" y="20" width="110" height="40" rx="8" fill="#160d2a" stroke="#6d28d9" stroke-width="1.5"/>
+            <text x="255" y="36" text-anchor="middle" fill="#c4b5fd" font-size="10" font-weight="600">Reviewer</text>
+            <text x="255" y="52" text-anchor="middle" fill="#a78bfa" font-size="9">🔍 评审代码</text>
+            <!-- reviewer→tester (APPROVE) -->
+            <path d="M310 40 L400 40" fill="none" stroke="#059669" stroke-width="1.5" marker-end="url(#arr-sw-green)"/>
+            <text x="355" y="34" text-anchor="middle" fill="#34d399" font-size="9">APPROVE</text>
+            <!-- reviewer→writer (REJECT, 弧线) -->
+            <path d="M255 20 C255 2, 60 2, 60 20" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arr-sw-red)"/>
+            <text x="157" y="10" text-anchor="middle" fill="#ef4444" font-size="9">REJECT 打回</text>
+            <!-- tester -->
+            <rect x="400" y="20" width="100" height="40" rx="8" fill="#071a12" stroke="#065f46" stroke-width="1.5"/>
+            <text x="450" y="36" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="600">Tester</text>
+            <text x="450" y="52" text-anchor="middle" fill="#34d399" font-size="9">🧪 运行测试</text>
+            <!-- tester失败→writer (弧线底部) -->
+            <path d="M450 60 C450 75, 60 75, 60 60" fill="none" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4,2" marker-end="url(#arr-sw-red)"/>
+            <text x="255" y="75" text-anchor="middle" fill="#ef4444" font-size="9">❌ 运行失败 → writer</text>
+            <!-- 箭头定义 -->
+            <defs>
+              <marker id="arr-sw" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L7,3 z" fill="#4b5563"/>
+              </marker>
+              <marker id="arr-sw-green" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L7,3 z" fill="#059669"/>
+              </marker>
+              <marker id="arr-sw-red" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L7,3 z" fill="#dc2626"/>
+              </marker>
+            </defs>
+          </svg>
+        </div>
+
+        <div style="display:flex;gap:8px;">
+          <textarea id="swarm-input" rows="2"
+            style="flex:1;background:#161b27;border:1px solid #2d3748;border-radius:10px;padding:9px 13px;
+                   color:#e2e8f0;font-size:14px;resize:none;outline:none;font-family:inherit;line-height:1.5;"
+            placeholder="描述一个需要编写并运行 Python 代码的任务…"
+            onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendSwarmTask();}"></textarea>
+          <button id="btn-swarm-send" onclick="sendSwarmTask()"
+            style="background:#92400e;color:#fbbf24;border:none;border-radius:10px;padding:0 18px;
+                   font-size:14px;font-weight:600;cursor:pointer;">
+            执行
+          </button>
+        </div>
+
+        <!-- 示例任务 -->
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+          <span style="font-size:10px;color:#475569;">示例：</span>
+          <button onclick="setSwarmTask('写一个 Python 函数，计算斐波那契数列前 10 项')"
+            style="background:#1a1510;border:1px solid #92400e;color:#fbbf24;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">斐波那契</button>
+          <button onclick="setSwarmTask('写一个 Python 脚本，读取当前目录的文件列表并打印每个文件名')"
+            style="background:#1a1510;border:1px solid #92400e;color:#fbbf24;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">列举目录</button>
+          <button onclick="setSwarmTask('写一个 Python 函数 is_prime(n)，判断 n 是否为质数，并测试 2,3,4,17,100')"
+            style="background:#1a1510;border:1px solid #92400e;color:#fbbf24;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">质数判断</button>
+          <button onclick="setSwarmTask('写一个 Python 脚本输出 Hello, Swarm! 并计算 1+2+...+100 的和')"
+            style="background:#1a1510;border:1px solid #92400e;color:#fbbf24;border-radius:4px;
+                   padding:2px 8px;font-size:10px;cursor:pointer;">Hello Swarm</button>
+        </div>
+      </div>
+
+      <!-- Swarm 流水线展示区 -->
+      <div id="swarm-flow" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;">
+        <div class="empty-state">
+          <div class="icon">🐝</div>
+          <p>输入任务后，观察三个 Agent 如何自主协作</p>
+          <p style="font-size:11px;color:#374151;">没有 Supervisor，Agent 靠 Command(goto=...) 自主移交控制权</p>
+        </div>
+      </div>
+
+      <!-- 底部状态 -->
+      <div id="swarm-status" style="padding:5px 16px;font-size:11px;color:#475569;
+           border-top:1px solid #1e2433;flex-shrink:0;display:flex;align-items:center;gap:8px;">
+        <div id="swarm-status-dot" style="width:6px;height:6px;border-radius:50%;background:#475569;"></div>
+        <span id="swarm-status-text">就绪</span>
+        <!-- 进度指示：当前控制权 -->
+        <span style="margin-left:auto;font-size:10px;color:#374151;">控制权：</span>
+        <span id="swarm-current-agent"
+          style="font-size:11px;color:#f59e0b;background:#1a1510;padding:2px 10px;border-radius:4px;
+                 border:1px solid #92400e;font-weight:600;">-</span>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">就绪</span>
+    </div>
+    <div class="input-area">
+      <textarea id="task-input" rows="2" placeholder="输入任务，例如：列出当前目录的文件，并告诉我文件数量..."></textarea>
+      <button class="btn-clear" onclick="clearHistory()">清空</button>
+      <button class="btn-send" id="btn-send" onclick="sendTask()">发送</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let isRunning = false;
+  let logSeq = 0;
+  let logEntries = [];
+
+  // ── 持久化 threadId：优先从 localStorage 恢复 ──
+  const STORAGE_KEY = 'langgraph_thread_id';
+  let threadId = localStorage.getItem(STORAGE_KEY) || ('thread-' + Date.now());
+  localStorage.setItem(STORAGE_KEY, threadId);
+
+  const messagesArea  = document.getElementById('messages-area');
+  const logArea       = document.getElementById('log-area');
+  const statusDot     = document.getElementById('status-dot');
+  const statusText    = document.getElementById('status-text');
+  const currentNode   = document.getElementById('current-node');
+  const btnSend       = document.getElementById('btn-send');
+  const taskInput     = document.getElementById('task-input');
+  const threadIdDisplay = document.getElementById('thread-id-display');
+  const logCount      = document.getElementById('log-count');
+
+  function updateThreadDisplay() { threadIdDisplay.textContent = threadId; }
+  updateThreadDisplay();
+
+  // ── 页面加载时，从服务端 checkpointer 恢复历史消息 ──
+  async function restoreHistory() {
+    try {
+      const resp = await fetch(`/history/${threadId}`);
+      const data = await resp.json();
+      const msgs = data.messages || [];
+      if (msgs.length === 0) return;
+
+      // 清除空状态提示
+      const emptyState = document.getElementById('empty-state');
+      if (emptyState) emptyState.remove();
+
+      // 按消息类型渲染到对话面板
+      for (const msg of msgs) {
+        const node = msg.type === 'human' ? 'human'
+                   : msg.type === 'tool'  ? 'tools'
+                   : 'llm';
+        addMessage(node, msg, true); // true = 历史消息，不触发动画
+      }
+
+      setStatus('done', `已恢复会话 · 共 ${msgs.length} 条消息 · ID: ${threadId}`);
+    } catch (e) {
+      // 服务不可用时静默失败
+    }
+  }
+
+  // 延迟执行，等 DOM 完全就绪
+  setTimeout(restoreHistory, 100);
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + tab).classList.add('active');
+    document.getElementById('panel-' + tab).classList.add('active');
+  }
+
+  function newThread() {
+    if (isRunning) return;
+    threadId = 'thread-' + Date.now();
+    localStorage.setItem(STORAGE_KEY, threadId); // 持久化新 threadId
+    updateThreadDisplay();
+    clearMessages();
+    clearLogs();
+    setStatus('', '新会话已创建');
+  }
+
+  taskInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTask(); }
+  });
+
+  function setStatus(state, text) {
+    statusDot.className = 'status-dot' + (state ? ' ' + state : '');
+    statusText.textContent = text;
+  }
+
+  function highlightNode(nodeName) {
+    ['START','llm','tools','END'].forEach(n => {
+      const el = document.getElementById('node-' + n);
+      if (el) el.querySelector('rect').style.filter = '';
+    });
+    const map = { human: null, llm: 'llm', tools: 'tools', done: 'END' };
+    const target = map[nodeName] || nodeName;
+    if (target) {
+      const el = document.getElementById('node-' + target);
+      if (el) {
+        const colors = { llm:'#7c3aed', tools:'#059669', END:'#6b7280' };
+        el.querySelector('rect').style.filter = `drop-shadow(0 0 10px ${colors[target]||'#a78bfa'})`;
+      }
+    }
+    const labels = { human:'用户输入', llm:'llm（大模型推理）', tools:'tools（工具执行）', done:'END（执行完成）' };
+    const labelColors = { human:'#60a5fa', llm:'#a78bfa', tools:'#34d399', done:'#94a3b8' };
+    currentNode.textContent = labels[nodeName] || nodeName;
+    currentNode.style.color = labelColors[nodeName] || '#94a3b8';
+  }
+
+  function formatTime() {
+    return new Date().toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ─── 对话气泡 ───
+  function addMessage(node, message, isHistory = false) {
+    const emptyState = document.getElementById('empty-state');
+    if (emptyState) emptyState.style.display = 'none';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+    if (isHistory) bubble.style.opacity = '0.75'; // 历史消息稍暗，与新消息区分
+
+    const badgeClasses = { human:'badge-human', llm:'badge-llm', tools:'badge-tools' };
+    const badgeIcons   = { human:'👤', llm:'🤖', tools:'⚙️' };
+    const labelClasses = { human:'label-human', llm:'label-llm', tools:'label-tools' };
+    const nodeLabels   = { human:'用户', llm:'LLM 节点', tools:'Tools 节点' };
+    const rawId = 'raw-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+    let contentHtml = '';
+    if (message.type === 'human') {
+      contentHtml = `<div class="msg-content">${escapeHtml(message.content)}</div>`;
+    } else if (message.type === 'ai') {
+      if (message.tool_calls && message.tool_calls.length > 0) {
+        const calls = message.tool_calls.map(tc => `
+          <div class="msg-content tool-call" style="margin-bottom:6px;">
+            <div class="tool-call-tag">⚙️ 调用工具: ${escapeHtml(tc.name)}</div>
+            <div class="tool-args">${escapeHtml(JSON.stringify(tc.args, null, 2))}</div>
+          </div>`).join('');
+        const text = message.content ? `<div class="msg-content" style="margin-bottom:6px;">${escapeHtml(message.content)}</div>` : '';
+        contentHtml = text + calls;
+      } else if (message.content) {
+        contentHtml = `<div class="msg-content">${escapeHtml(message.content)}</div>`;
+      } else {
+        contentHtml = `<div class="msg-content" style="color:#64748b;font-style:italic;">(调用工具中...)</div>`;
+      }
+    } else if (message.type === 'tool') {
+      contentHtml = `<div class="msg-content tool-result">${escapeHtml(message.content)}</div>`;
+    }
+
+    // 原始 JSON 折叠块
+    const rawJson = JSON.stringify(message, null, 2);
+    const rawBlock = `
+      <div class="raw-collapse" id="${rawId}">
+        <pre>${escapeHtml(rawJson)}</pre>
+      </div>`;
+
+    bubble.innerHTML = `
+      <div class="msg-badge ${badgeClasses[node]||'badge-human'}">${badgeIcons[node]||'?'}</div>
+      <div class="msg-body">
+        <div class="msg-header">
+          <span class="msg-node-label ${labelClasses[node]||'label-human'}">${nodeLabels[node]||node}</span>
+          <span class="msg-timestamp">${formatTime()}</span>
+          <button class="btn-raw" onclick="toggleRaw('${rawId}', this)">原始</button>
+        </div>
+        ${contentHtml}
+        ${rawBlock}
+      </div>`;
+
+    messagesArea.appendChild(bubble);
+    messagesArea.scrollTop = messagesArea.scrollHeight;
+  }
+
+  function toggleRaw(id, btn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const open = el.classList.toggle('open');
+    btn.textContent = open ? '收起' : '原始';
+  }
+
+  // ─── 执行日志 ───
+  function addLog(node, message, context) {
+    // 清空空状态
+    const empty = logArea.querySelector('.empty-state');
+    if (empty) empty.remove();
+
+    logSeq++;
+    logCount.textContent = logSeq;
+
+    const themes  = { human:'theme-human', llm:'theme-llm', tools:'theme-tools' };
+    const icons   = { human:'👤', llm:'🤖', tools:'⚙️' };
+    const tagNames= { human:'用户输入', llm:'LLM 节点', tools:'Tools 节点' };
+
+    // 摘要文本
+    let summary = '';
+    if (message.type === 'human') {
+      summary = message.content;
+    } else if (message.type === 'ai') {
+      if (message.tool_calls && message.tool_calls.length > 0) {
+        summary = `调用工具: ${message.tool_calls.map(t=>t.name).join(', ')}`;
+      } else {
+        summary = message.content || '（空响应）';
+      }
+    } else if (message.type === 'tool') {
+      summary = message.content?.slice(0, 80) + (message.content?.length > 80 ? '...' : '');
+    }
+
+    const entryId = 'log-' + logSeq;
+    const entry = document.createElement('div');
+    entry.className = `log-entry ${themes[node]||'theme-human'}`;
+
+    // 构建详细日志内容
+    let sections = '';
+
+    // 1. 输入上下文（LLM 节点展示发送给模型的全部消息）
+    if (node === 'llm' && context && context.input_messages) {
+      sections += `
+        <div class="log-section">📥 发送给 LLM 的消息（完整上下文）</div>
+        <div class="log-json"><pre>${escapeHtml(JSON.stringify(context.input_messages, null, 2))}</pre></div>`;
+    }
+
+    // 2. 返回结果（原始消息对象）
+    sections += `
+      <div class="log-section">📤 节点输出（原始消息）</div>
+      <div class="log-json"><pre>${escapeHtml(JSON.stringify(message, null, 2))}</pre></div>`;
+
+    // 3. 工具调用详情
+    if (message.type === 'ai' && message.tool_calls && message.tool_calls.length > 0) {
+      sections += `
+        <div class="log-section">🔧 工具调用详情</div>
+        <div class="log-json"><pre>${escapeHtml(JSON.stringify(message.tool_calls, null, 2))}</pre></div>`;
+    }
+
+    // 4. 工具结果
+    if (message.type === 'tool') {
+      sections += `
+        <div class="log-section">✅ 工具执行结果</div>
+        <div class="log-json"><pre>${escapeHtml(message.content || '')}</pre></div>`;
+    }
+
+    entry.innerHTML = `
+      <div class="log-header" onclick="toggleLog('${entryId}')">
+        <div class="log-seq">${logSeq}</div>
+        <span class="log-tag">${tagNames[node]||node}</span>
+        <span class="log-summary">${escapeHtml(summary)}</span>
+        <span class="log-time">${formatTime()}</span>
+        <span class="log-chevron" id="${entryId}-chevron">▶</span>
+      </div>
+      <div class="log-body" id="${entryId}-body">
+        ${sections}
+      </div>`;
+
+    logArea.appendChild(entry);
+    logArea.scrollTop = logArea.scrollHeight;
+  }
+
+  function toggleLog(id) {
+    const body    = document.getElementById(id + '-body');
+    const chevron = document.getElementById(id + '-chevron');
+    if (!body) return;
+    const open = body.classList.toggle('open');
+    chevron.classList.toggle('open', open);
+  }
+
+  // ─── 发送任务 ───
+  async function sendTask() {
+    if (isRunning) return;
+    const task = taskInput.value.trim();
+    if (!task) return;
+
+    isRunning = true;
+    btnSend.disabled = true;
+    taskInput.value = '';
+    setStatus('running', '执行中...');
+    highlightNode('human');
+
+    // 对话面板：显示用户消息
+    addMessage('human', { type: 'human', content: task });
+    // 日志面板：记录用户输入
+    addLog('human', { type: 'human', content: task }, null);
+
+    // 记录当前 State 消息列表（用于 LLM 日志展示输入上下文）
+    // 由于有 checkpointer，前端无法直接拿到历史，用 done 事件里的 history 补充
+    let lastHistory = [];
+
+    try {
+      const resp = await fetch('/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task, thread_id: threadId, user_id: document.getElementById('user-id-input').value || 'default' }),
+      });
+
+      const reader  = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const jsonStr = line.slice(6).trim();
+          if (!jsonStr) continue;
+          try {
+            const data = JSON.parse(jsonStr);
+
+            if (data.event === 'message' && data.node !== 'human') {
+              highlightNode(data.node);
+              addMessage(data.node, data.message);
+              // 直接使用服务端返回的 context（含完整输入上下文）
+              addLog(data.node, data.message, data.context || null);
+            }
+
+            if (data.event === 'done') {
+              lastHistory = data.history || [];
+              const msgCount = lastHistory.length;
+              highlightNode('done');
+              setStatus('done', `执行完成 · 会话共 ${msgCount} 条消息 · ID: ${threadId}`);
+              setTimeout(loadMemories, 2000);
+            }
+
+            // ── Human-in-the-Loop：工具执行前需要审批 ──
+            if (data.event === 'interrupt') {
+              highlightNode('tools');
+              setStatus('running', '⏸ 等待审批：Agent 想执行工具，请确认');
+              showApprovalCard(data.thread_id, data.pending);
+            }
+
+            if (data.event === 'error') {
+              setStatus('', '错误: ' + data.message);
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (err) {
+      setStatus('', '执行出错: ' + err.message);
+    } finally {
+      isRunning = false;
+      btnSend.disabled = false;
+    }
+  }
+
+  function clearMessages() {
+    messagesArea.innerHTML = `
+      <div class="empty-state" id="empty-state">
+        <div class="icon">⚡</div>
+        <p>在下方输入任务，观察 Agent 的执行过程</p>
+        <p style="font-size:12px;color:#374151;">试试：列出当前目录的文件 / 写一个 hello.py</p>
+      </div>`;
+    ['START','llm','tools','END'].forEach(n => {
+      const el = document.getElementById('node-' + n);
+      if (el) el.querySelector('rect').style.filter = '';
+    });
+    currentNode.textContent = '等待执行...';
+    currentNode.style.color = '#94a3b8';
+  }
+
+  function clearLogs() {
+    logSeq = 0;
+    logEntries = [];
+    logCount.textContent = '0';
+    logArea.innerHTML = `
+      <div class="empty-state">
+        <div class="icon">📋</div>
+        <p>执行后在此查看详细日志</p>
+      </div>`;
+  }
+
+  function clearHistory() { newThread(); }
+
+  // ── 长期记忆面板 ──
+  async function loadMemories() {
+    const userId = document.getElementById('user-id-input')?.value || 'default';
+    const area = document.getElementById('memory-area');
+    if (!area) return;
+    try {
+      const resp = await fetch(`/memories/${userId}`);
+      const data = await resp.json();
+      const mems = data.memories || [];
+      if (mems.length === 0) {
+        area.innerHTML = `<div class="empty-state"><div class="icon">🧠</div><p>暂无长期记忆</p></div>`;
+        return;
+      }
+      area.innerHTML = mems.map(m => `
+        <div style="background:#160d2a;border:1px solid #4c1d95;border-radius:8px;padding:10px 14px;
+                    display:flex;align-items:center;gap:10px;">
+          <span style="font-size:16px;flex-shrink:0;">📌</span>
+          <span style="flex:1;font-size:13px;color:#e2e8f0;line-height:1.5;">${escapeHtml(m.content)}</span>
+          <button onclick="deleteMemory('${userId}','${m.id}')" title="删除"
+            style="background:transparent;border:none;color:#4b5563;font-size:14px;cursor:pointer;
+                   padding:2px 6px;border-radius:4px;flex-shrink:0;"
+          >✕</button>
+        </div>`).join('');
+    } catch (e) {
+      area.innerHTML = `<div class="empty-state"><p>加载失败</p></div>`;
+    }
+  }
+
+  async function deleteMemory(userId, memId) {
+    await fetch(`/memories/${userId}/${memId}`, { method: 'DELETE' });
+    loadMemories();
+  }
+
+  // ── Human-in-the-Loop 审批卡片 ──
+
+  function showApprovalCard(tid, pending) {
+    // 移除旧卡片
+    document.getElementById('approval-card')?.remove();
+
+    const calls = pending?.tool_calls || [];
+    const callsHtml = calls.map(tc => `
+      <div style="background:#0a1a12;border:1px solid #065f46;border-radius:6px;padding:8px 12px;margin-bottom:6px;">
+        <div style="color:#34d399;font-size:12px;font-weight:600;margin-bottom:4px;">⚙️ ${escapeHtml(tc.name)}</div>
+        <pre style="color:#94a3b8;font-size:11px;margin:0;white-space:pre-wrap;">${escapeHtml(JSON.stringify(tc.args, null, 2))}</pre>
+      </div>`).join('');
+
+    const card = document.createElement('div');
+    card.id = 'approval-card';
+    card.innerHTML = `
+      <div style="background:#1a1025;border:2px solid #f59e0b;border-radius:12px;padding:16px;margin:12px 0;animation:fadeIn 0.2s ease;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+          <span style="font-size:20px;">🛑</span>
+          <span style="font-size:14px;font-weight:600;color:#f59e0b;">工具执行待审批</span>
+          <span style="font-size:11px;color:#78716c;margin-left:auto;">Agent 想执行以下操作，请确认</span>
+        </div>
+        ${callsHtml || '<div style="color:#64748b;font-size:13px;">（无工具调用详情）</div>'}
+        <div style="display:flex;gap:10px;margin-top:14px;">
+          <button onclick="submitApproval('${tid}', true)"
+            style="flex:1;background:#065f46;color:#34d399;border:1px solid #065f46;border-radius:8px;
+                   padding:8px;font-size:13px;font-weight:600;cursor:pointer;">
+            ✅ 批准执行
+          </button>
+          <button onclick="submitApproval('${tid}', false)"
+            style="flex:1;background:#7f1d1d;color:#fca5a5;border:1px solid #7f1d1d;border-radius:8px;
+                   padding:8px;font-size:13px;font-weight:600;cursor:pointer;">
+            ❌ 拒绝
+          </button>
+        </div>
+      </div>`;
+
+    // 插入到消息列表末尾
+    messagesArea.appendChild(card);
+    messagesArea.scrollTop = messagesArea.scrollHeight;
+    // 切换到对话 tab 让用户看到
+    switchTab('chat');
+  }
+
+   // ── Multi-Agent 面板 ──
+
+   function setMultiTask(text) {
+     document.getElementById('multi-input').value = text;
+     switchTab('multi');
+   }
+
+   let multiRunning = false;
+
+   async function sendMultiTask() {
+     if (multiRunning) return;
+     const input = document.getElementById('multi-input');
+     const task  = input.value.trim();
+     if (!task) return;
+
+     multiRunning = true;
+     const btnSend = document.getElementById('btn-multi-send');
+     btnSend.disabled = true;
+     const status  = document.getElementById('multi-status');
+     const flow    = document.getElementById('multi-flow');
+
+     // 清空上次结果
+     flow.innerHTML = '';
+     status.textContent = '⏳ 执行中...';
+
+     // 显示用户任务卡片
+     addMultiCard('user', '👤 用户任务', task, '#1e3a5f', '#60a5fa');
+
+     try {
+       const threadId = 'ma-' + Date.now();
+       const resp = await fetch('/multi-agent/run', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ task, thread_id: threadId }),
+       });
+
+       const reader  = resp.body.getReader();
+       const decoder = new TextDecoder();
+       let buffer = '';
+
+       while (true) {
+         const { done, value } = await reader.read();
+         if (done) break;
+         buffer += decoder.decode(value, { stream: true });
+         const lines = buffer.split('\n');
+         buffer = lines.pop();
+
+         for (const line of lines) {
+           if (!line.startsWith('data: ')) continue;
+           const jsonStr = line.slice(6).trim();
+           if (!jsonStr) continue;
+           try {
+             const data = JSON.parse(jsonStr);
+
+             // Supervisor 决策事件：显示调度卡片
+             if (data.event === 'supervisor' && data.next) {
+               const agentColors = {
+                 coder:      ['#0c1a22', '#164e63', '#67e8f9', '💻'],
+                 researcher: ['#1a0c22', '#4c1d95', '#c4b5fd', '🔍'],
+                 FINISH:     ['#0f1a0a', '#14532d', '#86efac', '✅'],
+               };
+               const [bg, border, color, icon] = agentColors[data.next] || ['#1e2433', '#374151', '#94a3b8', '🤖'];
+               addMultiCard(
+                 'supervisor',
+                 `🧠 Supervisor → ${icon} ${data.next}`,
+                 data.reasoning || '（无决策理由）',
+                 bg, color, border
+               );
+             }
+
+             // Agent 输出消息
+             if (data.event === 'message') {
+               const nodeLabels = {
+                 coder: '💻 Coder Agent',
+                 researcher: '🔍 Researcher Agent',
+                 FINISH: '✅ 最终结果',
+                 supervisor: '🧠 Supervisor',
+               };
+               const msg = data.message;
+               let content = '';
+               if (msg.type === 'ai') {
+                 if (msg.tool_calls && msg.tool_calls.length > 0) {
+                   content = `调用工具: ${msg.tool_calls.map(t => t.name + '(' + JSON.stringify(t.args).slice(0,50) + ')').join(', ')}`;
+                 } else {
+                   content = msg.content || '（空响应）';
+                 }
+               } else if (msg.type === 'tool') {
+                 content = '[工具结果] ' + (msg.content || '').slice(0, 200) + ((msg.content||'').length > 200 ? '...' : '');
+               } else if (msg.type === 'system') {
+                 content = msg.content || '';
+               } else {
+                 content = msg.content || '';
+               }
+
+               // Supervisor 的决策消息（system 类型）已通过 supervisor 事件处理，跳过重复
+               if (msg.type === 'system' && content.startsWith('[Supervisor 决策]')) continue;
+
+               const nodeKey = data.node;
+               const colors = {
+                 coder:      ['#0c1a22', '#164e63', '#67e8f9'],
+                 researcher: ['#1a0c22', '#4c1d95', '#c4b5fd'],
+                 FINISH:     ['#0f1a0a', '#14532d', '#86efac'],
+               };
+               const [bg, border, color] = colors[nodeKey] || ['#161b27', '#2d3748', '#94a3b8'];
+               addMultiCard(nodeKey, nodeLabels[nodeKey] || nodeKey, content, bg, color, border);
+             }
+
+             if (data.event === 'done') {
+               status.textContent = `✅ 完成 · ${formatTime()}`;
+             }
+             if (data.event === 'error') {
+               status.textContent = '❌ 错误: ' + data.message;
+             }
+           } catch (e) {}
+         }
+       }
+     } catch (err) {
+       status.textContent = '执行出错: ' + err.message;
+     } finally {
+       multiRunning = false;
+       btnSend.disabled = false;
+     }
+   }
+
+   function addMultiCard(nodeKey, title, content, bg, color, border) {
+     const flow = document.getElementById('multi-flow');
+     const empty = flow.querySelector('.empty-state');
+     if (empty) empty.remove();
+
+     const card = document.createElement('div');
+     card.style.cssText = `
+       background: ${bg || '#161b27'};
+       border: 1px solid ${border || '#2d3748'};
+       border-radius: 10px; padding: 10px 14px;
+       animation: fadeIn 0.2s ease;
+     `;
+     card.innerHTML = `
+       <div style="font-size:10px;font-weight:600;text-transform:uppercase;
+                   letter-spacing:0.08em;color:${color};margin-bottom:5px;">
+         ${escapeHtml(title)}
+         <span style="font-weight:400;color:#475569;margin-left:6px;">${formatTime()}</span>
+       </div>
+       <div style="font-size:13px;color:#cbd5e1;line-height:1.6;white-space:pre-wrap;word-break:break-word;">
+         ${escapeHtml(content)}
+       </div>`;
+     flow.appendChild(card);
+     flow.scrollTop = flow.scrollHeight;
+   }
+
+   async function submitApproval(tid, approved) {
+    document.getElementById('approval-card')?.remove();
+    setStatus('running', approved ? '▶ 已批准，继续执行...' : '⛔ 已拒绝，通知 Agent...');
+    isRunning = true;
+    btnSend.disabled = true;
+
+    try {
+      const resp = await fetch(`/approve/${tid}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved }),
+      });
+
+      const reader  = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const jsonStr = line.slice(6).trim();
+          if (!jsonStr) continue;
+          try {
+            const data = JSON.parse(jsonStr);
+            if (data.event === 'message') {
+              highlightNode(data.node);
+              addMessage(data.node, data.message);
+              addLog(data.node, data.message, null);
+            }
+            if (data.event === 'done') {
+              highlightNode('done');
+              setStatus('done', `执行完成 · 会话共 ${(data.history||[]).length} 条消息`);
+              setTimeout(loadMemories, 2000);
+            }
+            if (data.event === 'approved') {
+              highlightNode('tools');
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (err) {
+      setStatus('', '执行出错: ' + err.message);
+    } finally {
+      isRunning = false;
+      btnSend.disabled = false;
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  //  Swarm 面板逻辑
+  // ══════════════════════════════════════════════
+
+  function setSwarmTask(text) {
+    document.getElementById('swarm-input').value = text;
+    switchTab('swarm');
+  }
+
+  let swarmRunning = false;
+
+  // 颜色主题：各 Agent 专属配色
+  const SWARM_THEMES = {
+    writer:   { bg: '#1a1510', border: '#92400e', color: '#fbbf24', icon: '📝', label: 'Writer' },
+    reviewer: { bg: '#160d2a', border: '#6d28d9', color: '#c4b5fd', icon: '🔍', label: 'Reviewer' },
+    tester:   { bg: '#071a12', border: '#065f46', color: '#6ee7b7', icon: '🧪', label: 'Tester' },
+  };
+
+  function addSwarmCard(node, message, extra) {
+    const flow = document.getElementById('swarm-flow');
+    const empty = flow.querySelector('.empty-state');
+    if (empty) empty.remove();
+
+    const theme = SWARM_THEMES[node] || { bg:'#161b27', border:'#2d3748', color:'#94a3b8', icon:'🤖', label: node };
+    const card = document.createElement('div');
+    card.style.cssText = `
+      background: ${theme.bg};
+      border: 1px solid ${theme.border};
+      border-radius: 10px; padding: 10px 14px;
+      animation: fadeIn 0.2s ease;
+    `;
+
+    // 消息内容
+    let content = '';
+    if (typeof message === 'string') {
+      content = message;
+    } else if (message && message.content) {
+      content = message.content;
+    }
+
+    // 额外字段（code / review / test_result）
+    let extraHtml = '';
+    if (extra && extra.code) {
+      extraHtml += `
+        <div style="margin-top:8px;background:#0b0f1a;border:1px solid #1e2d4a;border-radius:6px;padding:8px 10px;">
+          <div style="font-size:10px;color:#475569;margin-bottom:4px;">当前代码</div>
+          <pre style="font-size:11px;font-family:'SF Mono','Fira Code',monospace;color:#94a3b8;
+                      white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto;margin:0;">${escapeHtml(extra.code)}</pre>
+        </div>`;
+    }
+    if (extra && extra.review) {
+      const isReject = extra.review.startsWith('REJECT');
+      extraHtml += `
+        <div style="margin-top:6px;background:${isReject?'#1a0909':'#071a12'};border:1px solid ${isReject?'#7f1d1d':'#065f46'};
+                    border-radius:6px;padding:6px 10px;font-size:11px;color:${isReject?'#fca5a5':'#6ee7b7'};">
+          ${escapeHtml(extra.review)}
+        </div>`;
+    }
+    if (extra && extra.test_result) {
+      const isPass = extra.test_result.includes('✅');
+      extraHtml += `
+        <div style="margin-top:6px;background:${isPass?'#071a12':'#1a0909'};border:1px solid ${isPass?'#065f46':'#7f1d1d'};
+                    border-radius:6px;padding:6px 10px;font-size:11px;color:${isPass?'#6ee7b7':'#fca5a5'};">
+          ${escapeHtml(extra.test_result)}
+        </div>`;
+    }
+
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <span style="font-size:16px;">${theme.icon}</span>
+        <span style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:${theme.color};">
+          ${theme.label}
+        </span>
+        ${extra && extra.iteration ? `<span style="font-size:10px;color:#475569;">第 ${extra.iteration} 轮</span>` : ''}
+        <span style="font-size:10px;color:#374151;margin-left:auto;">${formatTime()}</span>
+      </div>
+      ${content ? `<div style="font-size:13px;color:#cbd5e1;line-height:1.6;white-space:pre-wrap;word-break:break-word;">${escapeHtml(content)}</div>` : ''}
+      ${extraHtml}`;
+
+    flow.appendChild(card);
+    flow.scrollTop = flow.scrollHeight;
+  }
+
+  function setSwarmStatus(running, text, agentName) {
+    const dot  = document.getElementById('swarm-status-dot');
+    const span = document.getElementById('swarm-status-text');
+    const cur  = document.getElementById('swarm-current-agent');
+    if (dot)  dot.style.background  = running ? '#a78bfa' : (text.includes('✅') ? '#34d399' : '#475569');
+    if (dot && running)  dot.style.animation = 'pulse 1s infinite';
+    if (dot && !running) dot.style.animation = 'none';
+    if (span) span.textContent = text;
+    if (cur)  cur.textContent  = agentName || '-';
+    if (cur)  cur.style.color  = SWARM_THEMES[agentName]?.color || '#f59e0b';
+    if (cur)  cur.style.borderColor = SWARM_THEMES[agentName]?.border || '#92400e';
+  }
+
+  async function sendSwarmTask() {
+    if (swarmRunning) return;
+    const input = document.getElementById('swarm-input');
+    const task  = input.value.trim();
+    if (!task) return;
+
+    swarmRunning = true;
+    const btnSwarm = document.getElementById('btn-swarm-send');
+    btnSwarm.disabled = true;
+    const flow = document.getElementById('swarm-flow');
+    flow.innerHTML = '';
+    setSwarmStatus(true, '⏳ writer 正在编写代码…', 'writer');
+
+    // 任务卡片
+    addSwarmCard('_user', '👤 任务：' + task.slice(0, 80) + (task.length > 80 ? '…' : ''), null, null);
+
+    try {
+      const tid = 'sw-' + Date.now();
+      const resp = await fetch('/swarm/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task, thread_id: tid }),
+      });
+
+      const reader  = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const jsonStr = line.slice(6).trim();
+          if (!jsonStr) continue;
+          try {
+            const data = JSON.parse(jsonStr);
+
+            if (data.event === 'step' && data.message) {
+              const node = data.node;
+              const msg  = data.message;
+
+              // 只显示 [Writer/Reviewer/Tester] 的 system 日志消息
+              if (msg.type === 'system') {
+                const extra = {
+                  iteration: data.iteration || 0,
+                  code: data.code || '',
+                  review: data.review || '',
+                  test_result: data.test_result || '',
+                };
+                addSwarmCard(node, msg.content, extra);
+
+                // 更新控制权展示
+                const nextAgent = data.next || node;
+                setSwarmStatus(true, `控制权: ${node} → ${nextAgent}`, nextAgent);
+              }
+            }
+
+            if (data.event === 'done') {
+              const testResult = data.test_result || '';
+              const isPass = testResult.includes('✅');
+              setSwarmStatus(false,
+                isPass ? `✅ 完成（共 ${data.iteration || '?'} 轮迭代）` : `⚠️ 已完成（${data.iteration} 轮）`,
+                null
+              );
+              // 最终代码卡片
+              if (data.code) {
+                const resultCard = document.createElement('div');
+                resultCard.style.cssText = `
+                  background:#0a1828;border:2px solid #1e3a5f;border-radius:10px;
+                  padding:12px 14px;animation:fadeIn 0.2s ease;`;
+                resultCard.innerHTML = `
+                  <div style="font-size:11px;font-weight:600;color:#60a5fa;margin-bottom:8px;text-transform:uppercase;">
+                    🏁 最终代码（共 ${data.iteration} 轮迭代）
+                    <span style="color:${isPass?'#34d399':'#fca5a5'};margin-left:8px;">${isPass?'✅ 测试通过':'⚠️ 测试情况见上'}</span>
+                  </div>
+                  <pre style="font-size:12px;font-family:'SF Mono','Fira Code',monospace;color:#94a3b8;
+                              white-space:pre-wrap;word-break:break-all;max-height:300px;overflow-y:auto;margin:0;">${escapeHtml(data.code)}</pre>`;
+                flow.appendChild(resultCard);
+                flow.scrollTop = flow.scrollHeight;
+              }
+            }
+
+            if (data.event === 'error') {
+              setSwarmStatus(false, '❌ 错误: ' + data.message, null);
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (err) {
+      setSwarmStatus(false, '执行出错: ' + err.message, null);
+    } finally {
+      swarmRunning = false;
+      btnSwarm.disabled = false;
+    }
+  }
+
+  // 支持 addSwarmCard 处理"_user"这种特殊节点
+  const _origAddSwarmCard = addSwarmCard;
+  window.addSwarmCard = function(node, titleOrMsg, extra) {
+    if (node === '_user') {
+      const flow = document.getElementById('swarm-flow');
+      if (!flow) return;
+      const empty = flow.querySelector('.empty-state');
+      if (empty) empty.remove();
+      const card = document.createElement('div');
+      card.style.cssText = 'background:#1e3a5f;border:1px solid #2563eb;border-radius:10px;padding:10px 14px;animation:fadeIn 0.2s ease;';
+      card.innerHTML = `
+        <div style="font-size:11px;font-weight:600;color:#60a5fa;margin-bottom:4px;">👤 用户任务</div>
+        <div style="font-size:13px;color:#cbd5e1;">${escapeHtml(String(titleOrMsg))}</div>`;
+      flow.appendChild(card);
+      return;
+    }
+    _origAddSwarmCard(node, titleOrMsg, extra);
+  };
+</script>
+</body>
+</html>
